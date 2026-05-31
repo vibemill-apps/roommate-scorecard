@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row">
+    <!-- Scoreboard aside (mobile first: stack) -->
+    <div class="col-lg-4 order-lg-2 mb-3">
+        <div class="scoreboard">
+            <h4 class="mb-3">🏆 Weekly Scoreboard</h4>
+            <ul class="list-group list-group-flush">
+                {% for user, count in scoreboard %}
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    {{ user }}
+                    <span class="badge bg-light text-dark rounded-pill">{{ count }} done</span>
+                </li>
+                {% endfor %}
+                {% if not scoreboard %}
+                <li class="list-group-item">No completions yet this week.</li>
+                {% endif %}
+            </ul>
+        </div>
+    </div>
+    <!-- Main content -->
+    <div class="col-lg-8 order-lg-1">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3>All Chores</h3>
+            <button class="btn btn-accent" data-bs-toggle="modal" data-bs-target="#addChoreModal">+ New Chore</button>
+        </div>
+
+        <!-- Filter tabs: All / Overdue / Pending / Completed Today -->
+        <ul class="nav nav-tabs mb-3" id="filterTab" role="tablist">
+            <li class="nav-item">
+                <a class="nav-link" data-bs-toggle="tab" href="#all" role="tab">All</a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" data-bs-toggle="tab" href="#overdue" role="tab">Overdue</a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" data-bs-toggle="tab" href="#pending" role="tab">Pending</a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" data-bs-toggle="tab" href="#completed" role="tab">Completed (Today)</a>
+            </li>
+        </ul>
+        <div class="tab-content">
+            {% set now = now() %}
+            {% set today = now.date() %}
+            {% set overdue = chores | selectattr('completed', 'equalto', false) | selectattr('due_date', 'lt', now) | list %}
+            {% set pending = chores | selectattr('completed', 'equalto', false) | selectattr('due_date', 'ge', now) | list %}
+            {% set completed_today = chores | selectattr('completed', 'equalto', true) | selectattr('completed_date') | selectattr('completed_date', 'ge', now.replace(hour=0,minute=0,second=0,microsecond=0)) | list %}
+            <div class="tab-pane fade show active" id="all" role="tabpanel">
+                {% for chore in chores %}
+                <div class="card card-chore mb-2 {% if (not chore.completed) and (chore.due_date < now) %}chore-overdue{% endif %}">
+                    <div class="card-body d-flex align-items-center justify-content-between">
+                        <div>
+                            <h6 class="card-title mb-1">{{ chore.title }}</h6>
+                            <small class="text-muted">
+                                Assigned to <strong>{{ chore.assignee.username }}</strong> | Due: {{ chore.due_date.strftime('%b %d, %Y') }}
+                                {% if chore.recurrence != 'none' %} ({{ chore.recurrence }}){% endif %}
+                                {% if chore.completed %}<span class="badge bg-success ms-2">Done</span>{% endif %}
+                            </small>
+                        </div>
+                        <div class="btn-group">
+                            {% if not chore.completed %}
+                            <form action="{{ url_for('complete_chore', chore_id=chore.id) }}" method="POST" style="display:inline;">
+                                <button class="btn btn-sm btn-success me-1" title="Mark complete">✓</button>
+                            </form>
+                            {% endif %}
+                            <button class="btn btn-sm btn-outline-primary me-1" title="Edit" data-bs-toggle="modal" data-bs-target="#editChoreModal{{ chore.id }}">✎</button>
+                            <form action="{{ url_for('delete_chore', chore_id=chore.id) }}" method="POST" style="display:inline;" onsubmit="return confirm('Delete this chore?');">
+                                <button class="btn btn-sm btn-outline-danger" title="Delete">🗑</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <!-- Edit Modal -->
+                <div class="modal fade" id="editChoreModal{{ chore.id }}" tabindex="-1">
+                    <div class="modal-dialog">
+                        <div class="modal-content">
+                            <div class="modal-header"><h5>Edit Chore</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                            <div class="modal-body">
+                                <form method="POST" action="{{ url_for('edit_chore', chore_id=chore.id) }}">
+                                    {{ form.hidden_tag() }}
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <div class="mb-3">
+                                        <label class="form-label">Title</label>
+                                        <input type="text" class="form-control" name="title" value="{{ chore.title }}" required>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label">Due Date</label>
+                                        <input type="date" class="form-control" name="due_date" value="{{ chore.due_date.strftime('%Y-%m-%d') }}" required>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label">Assign to</label>
+                                        <select class="form-select" name="assigned_to">
+                                            {% for user in users %}
+                                            <option value="{{ user.id }}" {% if user.id == chore.assigned_to %}selected{% endif %}>{{ user.username }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label">Repeat</label>
+                                        <select class="form-select" name="recurrence">
+                                            <option value="none" {% if chore.recurrence == 'none' %}selected{% endif %}>No repeat</option>
+                                            <option value="daily" {% if chore.recurrence == 'daily' %}selected{% endif %}>Daily</option>
+                                            <option value="weekly" {% if chore.recurrence == 'weekly' %}selected{% endif %}>Weekly</option>
+                                            <option value="monthly" {% if chore.recurrence == 'monthly' %}selected{% endif %}>Monthly</option>
+                                        </select>
+                                    </div>
+                                    <button type="submit" class="btn btn-accent">Save</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <!-- Overdue tab -->
+            <div class="tab-pane fade" id="overdue" role="tabpanel">
+                {% for chore in overdue %}
+                <div class="card card-chore mb-2 chore-overdue">
+                    <div class="card-body d-flex align-items-center justify-content-between">
+                        <div>
+                            <h6 class="card-title mb-1">{{ chore.title }}</h6>
+                            <small class="text-danger">
+                                Overdue! {{ chore.due_date.strftime('%b %d') }} | Assigned to {{ chore.assignee.username }}
+                            </small>
+                        </div>
+                        <div class="btn-group">
+                            <form action="{{ url_for('complete_chore', chore_id=chore.id) }}" method="POST" style="display:inline;">
+                                <button class="btn btn-sm btn-success me-1">✓</button>
+                            </form>
+                            <form action="{{ url_for('delete_chore', chore_id=chore.id) }}" method="POST" style="display:inline;">
+                                <button class="btn btn-sm btn-outline-danger">🗑</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <p class="text-muted">No overdue chores – well done!</p>
+                {% endfor %}
+            </div>
+            <!-- Pending tab -->
+            <div class="tab-pane fade" id="pending" role="tabpanel">
+                {% for chore in pending %}
+                <div class="card card-chore mb-2">
+                    <div class="card-body d-flex align-items-center justify-content-between">
+                        <div>
+                            <h6 class="card-title mb-1">{{ chore.title }}</h6>
+                            <small class="text-muted">Due {{ chore.due_date.strftime('%b %d, %Y') }} – {{ chore.assignee.username }}</small>
+                        </div>
+                        <div>
+                            <form action="{{ url_for('complete_chore', chore_id=chore.id) }}" method="POST" style="display:inline;">
+                                <button class="btn btn-sm btn-success">✓</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <p class="text-muted">All chores are done or overdue.</p>
+                {% endfor %}
+            </div>
+            <!-- Completed Today tab -->
+            <div class="tab-pane fade" id="completed" role="tabpanel">
+                {% for chore in completed_today %}
+                <div class="card card-chore mb-2">
+                    <div class="card-body d-flex align-items-center justify-content-between">
+                        <div>
+                            <h6 class="card-title mb-1">{{ chore.title }}</h6>
+                            <small class="text-success">Completed at {{ chore.completed_date.strftime('%H:%M') }} by {{ chore.assignee.username }}</small>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <p class="text-muted">No chores completed today yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Chore Modal -->
+<div class="modal fade" id="addChoreModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header"><h5>Add a Chore</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <form method="POST" action="{{ url_for('add_chore') }}">
+                    {{ form.hidden_tag() }}
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label class="form-label">Title</label>
+                        <input type="text" class="form-control" name="title" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Due Date</label>
+                        <input type="date" class="form-control" name="due_date" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Assign to</label>
+                        <select class="form-select" name="assigned_to">
+                            {% for user in users %}
+                            <option value="{{ user.id }}">{{ user.username }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Repeat</label>
+                        <select class="form-select" name="recurrence">
+                            <option value="none">No repeat</option>
+                            <option value="daily">Daily</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="monthly">Monthly</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-accent">Add Chore</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
